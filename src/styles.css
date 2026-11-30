@@ -76,5 +76,11 @@ table.odds th,table.odds td{border-bottom:1px solid #e3e9f1;padding:6px;text-ali
 @keyframes shake{0%{transform:rotate(0)}25%{transform:rotate(-12deg) translateY(-4px)}50%{transform:rotate(10deg)}75%{transform:rotate(-6deg)}100%{transform:rotate(0)}}
 ul{padding-left:20px}
 footer{text-align:center;color:var(--muted)}
+.session-grid{display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start}
+.session-qr{text-align:center}
+.session-qr img{border-radius:10px;border:2px solid #d8cfae;background:#fff}
+.session-info{flex:1;min-width:240px}
+.session-info h3{margin:10px 0 6px}
+.session-info input{font-size:1rem;padding:10px 12px;border-radius:10px;border:1px solid #c6d2e0;width:100%;max-width:280px}
 h2{margin:14px 0 8px}
 a{color:var(--blue2)}

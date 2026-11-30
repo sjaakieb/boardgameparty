@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { createFileRoute } from '@tanstack/react-router';
+import QRCode from 'qrcode';
 import {
   BLUE1,
   BLUE2,
@@ -16,6 +17,13 @@ import {
   type BlueFace,
   type BuildingType,
 } from '../lib/dice';
+import {
+  MAX_PLAYERS,
+  createSession,
+  getSession,
+  removePlayer,
+  type Player,
+} from '../lib/session';
 
 export const Route = createFileRoute('/')({ component: Home });
 
@@ -143,6 +151,99 @@ function Home() {
   const [history, setHistory] = useState<string[]>([]);
   const [shake, setShake] = useState(0);
 
+  // ---- hosted table session (in-memory on the server) ----
+  const [hostedId, setHostedId] = useState<string | null>(null);
+  const [hostedEpisode, setHostedEpisode] = useState(1);
+  const [roster, setRoster] = useState<Player[]>([]);
+  const [origin, setOrigin] = useState('');
+  const [qrUrl, setQrUrl] = useState<string | null>(null);
+  const [hostError, setHostError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    setOrigin(window.location.origin);
+  }, []);
+
+  const startHosting = useCallback(async () => {
+    setHostError(null);
+    try {
+      const { sessionId } = await createSession({ data: { episode } });
+      setHostedId(sessionId);
+      setHostedEpisode(episode);
+      setRoster([]);
+    } catch {
+      setHostError('Could not create session.');
+    }
+  }, [episode]);
+
+  const stopHosting = useCallback(() => {
+    setHostedId(null);
+    setRoster([]);
+    setQrUrl(null);
+    setHostError(null);
+  }, []);
+
+  const kickPlayer = useCallback(
+    async (playerId: string) => {
+      if (!hostedId) return;
+      await removePlayer({ data: { sessionId: hostedId, playerId } });
+      setRoster((r) => r.filter((p) => p.id !== playerId));
+    },
+    [hostedId],
+  );
+
+  useEffect(() => {
+    if (!hostedId) return;
+    let alive = true;
+    const poll = async () => {
+      const res = await getSession({ data: { sessionId: hostedId } });
+      if (!alive) return;
+      if ('error' in res) {
+        setHostError('Session lost (server restarted?). Start a new one.');
+        setRoster([]);
+      } else {
+        setRoster(res.session.players);
+      }
+    };
+    poll();
+    const t = setInterval(poll, 2000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [hostedId]);
+
+  const joinUrl = hostedId && origin ? `${origin}/join/${hostedId}` : null;
+
+  useEffect(() => {
+    if (!joinUrl) {
+      setQrUrl(null);
+      return;
+    }
+    let alive = true;
+    QRCode.toDataURL(joinUrl, { width: 220, margin: 1 })
+      .then((url) => {
+        if (alive) setQrUrl(url);
+      })
+      .catch(() => {
+        if (alive) setQrUrl(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [joinUrl]);
+
+  const copyLink = useCallback(async () => {
+    if (!joinUrl) return;
+    try {
+      await navigator.clipboard.writeText(joinUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
+  }, [joinUrl]);
+
   const roll = useCallback(() => {
     const i1 = Math.floor(Math.random() * 6);
     const i2 = Math.floor(Math.random() * 6);
@@ -255,6 +356,67 @@ function Home() {
           <input type="checkbox" checked={animate} onChange={(e) => setAnimate(e.target.checked)} /> Dice
           animation
         </label>
+      </section>
+
+      <section className="card">
+        <h2>Players – table session</h2>
+        {!hostedId ? (
+          <>
+            <p className="small">
+              Host a session so players can register by scanning a QR code with their phones. Max{' '}
+              {MAX_PLAYERS} players.
+            </p>
+            <button className="roll" onClick={startHosting}>
+              📋 Host session (Game {episode})
+            </button>
+            {hostError && <p className="small">{hostError}</p>}
+          </>
+        ) : (
+          <div className="session-grid">
+            <div className="session-qr">
+              {qrUrl ? (
+                <img src={qrUrl} alt="QR code to join this session" width={220} height={220} />
+              ) : (
+                <div className="result-grid" style={{ width: 220, height: 220 }} />
+              )}
+              <div className="cap">Session code: {hostedId}</div>
+            </div>
+            <div className="session-info">
+              <p className="small">
+                Scan to join Game {hostedEpisode}. Or share:{' '}
+                {joinUrl && <span style={{ wordBreak: 'break-all' }}>{joinUrl}</span>}{' '}
+                <button className="ghost" onClick={copyLink}>
+                  {copied ? 'Copied!' : 'Copy link'}
+                </button>
+              </p>
+              <h3>
+                Registered ({roster.length}/{MAX_PLAYERS})
+              </h3>
+              {roster.length === 0 ? (
+                <p className="small">Nobody yet – show the QR around the table.</p>
+              ) : (
+                <ol className="history">
+                  {roster.map((p) => (
+                    <li key={p.id}>
+                      {p.name}{' '}
+                      <button className="ghost" onClick={() => kickPlayer(p.id)}>
+                        Remove
+                      </button>
+                    </li>
+                  ))}
+                </ol>
+              )}
+              {hostError && <p className="small">{hostError}</p>}
+              <button className="ghost" onClick={stopHosting}>
+                Stop hosting
+              </button>
+              <p className="small">
+                Sessions live in server memory and vanish on restart. Guests must reach this page
+                over the network – open it via your machine's LAN address, not localhost.
+              </p>
+            </div>
+          </div>
+        )}
       </section>
 
       {last?.special && (
