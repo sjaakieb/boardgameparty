@@ -1,0 +1,3 @@
+# pnpm manages the Node.js runtime from package.json devEngines.runtime (Node 26.13.1 exact).
+# This override guarantees the declared runtime is used even if the manifest ever says warn.
+runtimeOnFail: download
